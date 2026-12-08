@@ -5,27 +5,49 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"github.com/Sam-Kikoma/go-anator/bootDev/chirpy/internal/database"
+	"github.com/google/uuid"
 )
 
-func handleChirp(w http.ResponseWriter, r *http.Request) {
+func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Body   string    `json:"body"`
+		UserID uuid.UUID `json:"user_id"`
+	}
+
 	decoder := json.NewDecoder(r.Body)
-	body := chirp{}
-	err := decoder.Decode(&body)
+	params := parameters{}
+	err := decoder.Decode(&params)
 	if err != nil {
 		log.Printf("Error decoding parameters: %s", err)
-		respondWithError(w, http.StatusInternalServerError, "Something went wrong")
+		respondWithError(w, http.StatusBadRequest, "Couldn't decode parameters")
 		return
 	}
 
-	if len(body.Body) > 140 {
+	if len(params.Body) > 140 {
 		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
 		return
 	}
 
-	cleanedRes := profanityCheck(body.Body)
+	cleaned := profanityCheck(params.Body)
 
-	respondWithJSON(w, http.StatusOK, validResponse{
-		CleanedResponse: cleanedRes,
+	dbChirp, err := cfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body:   cleaned,
+		UserID: params.UserID,
+	})
+	if err != nil {
+		log.Printf("Error creating chirp: %s", err)
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create chirp")
+		return
+	}
+
+	respondWithJSON(w, http.StatusCreated, Chirp{
+		ID:        dbChirp.ID,
+		CreatedAt: dbChirp.CreatedAt,
+		UpdatedAt: dbChirp.UpdatedAt,
+		Body:      dbChirp.Body,
+		UserID:    dbChirp.UserID,
 	})
 }
 
